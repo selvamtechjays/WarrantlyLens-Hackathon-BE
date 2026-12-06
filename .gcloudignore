@@ -7,7 +7,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 *.db
-evals/
+evals/*
+!evals/results/
 tests/
 docker-compose.yml
 .git/
