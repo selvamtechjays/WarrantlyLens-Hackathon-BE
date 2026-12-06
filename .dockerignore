@@ -1,0 +1,13 @@
+# Never ship secrets, local environments or eval artefacts to the build.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+evals/
+tests/
+docker-compose.yml
+.git/

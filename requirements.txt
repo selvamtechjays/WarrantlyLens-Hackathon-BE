@@ -1,0 +1,14 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+sqlalchemy[asyncio]>=2.0.30
+asyncpg>=0.29
+pydantic>=2.7
+pydantic-settings>=2.3
+google-genai>=1.20
+
+# tests / local
+aiosqlite>=0.20
+pytest>=8
+pytest-asyncio>=0.23
+httpx>=0.27
+numpy>=1.26  # evals: audio mixing

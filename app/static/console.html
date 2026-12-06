@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WarrantyLens Console</title>
+<style>
+  :root { --navy:#13214a; --maroon:#6b1f2a; --bg:#f3f5fa; --card:#fff; --muted:#667085; --line:#d9deea; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:#1d2433; }
+  header { background:var(--navy); color:#fff; padding:12px 20px; display:flex; gap:16px; align-items:center; }
+  header h1 { font-size:18px; margin:0; } header span { opacity:.75; font-size:13px; }
+  main { display:grid; grid-template-columns: 420px 1fr; gap:16px; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:16px; }
+  h2 { font-size:14px; margin:0 0 10px; color:var(--navy); text-transform:uppercase; letter-spacing:.04em; }
+  button { border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; background:var(--navy); color:#fff; }
+  button.secondary { background:#fff; color:var(--maroon); border:1px solid var(--maroon); }
+  button:disabled { opacity:.4; cursor:default; }
+  select, input { padding:7px 9px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  #transcript { height:220px; overflow:auto; font-size:14px; background:var(--bg); border-radius:8px; padding:8px; }
+  .m { color:#1d2433; } .a { color:var(--navy); font-weight:600; } .t { color:var(--muted); font-size:12px; font-family:monospace; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td { padding:4px 6px; border-bottom:1px solid var(--line); }
+  td:first-child { color:var(--muted); width:40%; }
+  .kpis { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; }
+  .kpi { background:var(--bg); border-radius:10px; padding:10px; } .kpi b { display:block; font-size:22px; color:var(--navy); } .kpi span { font-size:12px; color:var(--muted); }
+  .approval { border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px; display:flex; justify-content:space-between; gap:10px; }
+  .approval small { color:var(--muted); display:block; }
+  #events { height:260px; overflow:auto; font-size:12px; font-family:monospace; }
+  .status { font-size:12px; padding:2px 8px; border-radius:20px; background:var(--bg); color:var(--navy); }
+  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+</style>
+</head>
+<body>
+<header><h1>WarrantyLens</h1><span>Voice-first warranty claims · Gemini Live</span><span id="health" class="status"></span></header>
+<main>
+  <section>
+    <div class="card">
+      <h2>Mechanic session</h2>
+      <div class="row">
+        <input id="accessCode" type="password" placeholder="Access code" style="width:120px;display:none"> <select id="mechanic"><option value="M-101">M-101 Murugan (Tamil)</option><option value="M-102">M-102 Rahul (Hindi)</option><option value="M-103">M-103 Priya (English)</option></select>
+        <button id="start">Start voice</button><button id="stop" class="secondary" disabled>End</button>
+      </div>
+      <p class="t" id="sessionInfo">Not connected</p>
+      <div id="transcript"></div>
+      <div class="row" style="margin-top:8px">
+        <input id="textInput" placeholder="Type instead of speaking…" style="flex:1"><button id="sendText" disabled>Send</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Extracted fields <span id="draftStatus" class="status"></span></h2>
+      <table id="draft"></table>
+      <div class="row" style="margin-top:10px"><button id="confirm" disabled>Confirm</button><span class="t">Correct by speaking</span></div>
+    </div>
+  </section>
+  <section>
+    <div class="card"><h2>Manager dashboard</h2><div class="kpis" id="kpis"></div></div>
+    <div class="grid2">
+      <div class="card"><h2>Approval queue</h2><div id="approvals"></div></div>
+      <div class="card"><h2>Actions timeline</h2><div id="events"></div></div>
+    </div>
+  </section>
+</main>
+<script>
+const API = location.origin + "/api/v1";
+const WS = API.replace(/^http/, "ws");
+let ws, micCtx, micStream, playCtx, playHead = 0, sources = [];
+
+const $ = id => document.getElementById(id);
+function line(cls, text) { const d = document.createElement("div"); d.className = cls; d.textContent = text; $("transcript").appendChild(d); $("transcript").scrollTop = 1e9; return d; }
+let partial = { mechanic: null, agent: null };
+function transcript(role, text, final) {
+  if (!partial[role]) partial[role] = line(role === "agent" ? "a" : "m", (role === "agent" ? "Agent: " : "Mechanic: "));
+  partial[role].textContent += text;
+  if (final) partial[role] = null;
+}
+
+const workletCode = `class Pcm extends AudioWorkletProcessor { process(inputs) { const ch = inputs[0][0]; if (ch) { const b = new Int16Array(ch.length); for (let i=0;i<ch.length;i++){ const s=Math.max(-1,Math.min(1,ch[i])); b[i]= s<0? s*0x8000 : s*0x7fff; } this.port.postMessage(b.buffer, [b.buffer]); } return true; } } registerProcessor('pcm', Pcm);`;
+
+async function startMic() {
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  micCtx = new AudioContext({ sampleRate: 16000 });
+  await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([workletCode], { type: "application/javascript" })));
+  const node = new AudioWorkletNode(micCtx, "pcm");
+  node.port.onmessage = e => { if (ws && ws.readyState === 1) ws.send(e.data); };
+  micCtx.createMediaStreamSource(micStream).connect(node);
+}
+
+function playPcm(buf) {
+  if (!playCtx) playCtx = new AudioContext({ sampleRate: 24000 });
+  const pcm = new Int16Array(buf); const f = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) f[i] = pcm[i] / 0x8000;
+  const ab = playCtx.createBuffer(1, f.length, 24000); ab.copyToChannel(f, 0);
+  const src = playCtx.createBufferSource(); src.buffer = ab; src.connect(playCtx.destination);
+  playHead = Math.max(playHead, playCtx.currentTime); src.start(playHead); playHead += ab.duration;
+  sources.push(src); src.onended = () => sources = sources.filter(s => s !== src);
+}
+function stopPlayback() { sources.forEach(s => { try { s.stop(); } catch {} }); sources = []; playHead = 0; }
+
+const FIELDS = [["registration_number","Vehicle"],["vehicle_model","Model"],["part_name","Part"],["part_number","Part no."],["supplier_name","Supplier"],["batch_code","Batch"],["odometer_km","Odometer (km)"],["failure_description","Cause"],["cause_category","Category"],["spoken_language","Language"],["claim_number","Claim"]];
+function renderDraft(d) {
+  $("draft").innerHTML = FIELDS.map(([k, l]) => `<tr><td>${l}</td><td><b>${d && d[k] != null ? d[k] : ""}</b></td></tr>`).join("");
+  $("draftStatus").textContent = d ? d.status : "";
+  $("confirm").disabled = !d || d.status !== "AWAITING_CONFIRMATION";
+}
+renderDraft(null);
+
+$("start").onclick = async () => {
+  localStorage.setItem("wlCode", $("accessCode").value);
+  ws = new WebSocket(`${WS}/voice/sessions?mechanic=${$("mechanic").value}&code=${encodeURIComponent($("accessCode").value)}`);
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = e => {
+    if (typeof e.data !== "string") return playPcm(e.data);
+    const m = JSON.parse(e.data);
+    if (m.type === "session_started") { $("sessionInfo").textContent = `Session ${m.session_id} · ${m.mechanic}`; startMic().catch(err => line("t", "Mic error: " + err)); }
+    else if (m.type === "transcript") transcript(m.role, m.text, m.final);
+    else if (m.type === "turn_complete") { partial = { mechanic: null, agent: null }; if (m.latency_ms != null) line("t", `turn latency ${m.latency_ms} ms`); }
+    else if (m.type === "interrupted") stopPlayback();
+    else if (m.type === "tool_call") line("t", `→ ${m.name}(${JSON.stringify(m.args)})`);
+    else if (m.type === "claim_draft") renderDraft(m.draft);
+    else if (m.type === "notification") line("a", "🔔 " + m.message);
+    else if (m.type === "error") line("t", "ERROR: " + m.message);
+  };
+  ws.onclose = () => { $("sessionInfo").textContent = "Disconnected"; $("start").disabled = false; $("stop").disabled = true; $("sendText").disabled = true; if (micCtx) micCtx.close(); if (micStream) micStream.getTracks().forEach(t => t.stop()); };
+  $("start").disabled = true; $("stop").disabled = false; $("sendText").disabled = false;
+};
+$("stop").onclick = () => { ws && ws.send(JSON.stringify({ type: "end" })); };
+$("sendText").onclick = () => { const t = $("textInput").value.trim(); if (t && ws) { ws.send(JSON.stringify({ type: "text", text: t })); $("textInput").value = ""; } };
+$("textInput").onkeydown = e => { if (e.key === "Enter") $("sendText").onclick(); };
+$("confirm").onclick = () => ws && ws.send(JSON.stringify({ type: "confirm" }));
+
+async function refresh() {
+  const [s, a] = await Promise.all([fetch(API + "/dashboard/summary").then(r => r.json()), fetch(API + "/approvals", { headers: mgrHeaders() }).then(r => r.ok ? r.json() : [])]);
+  const k = [["Claims filed", s.claims.filed], ["Pending review", s.claims.pending_review], ["Errors caught", s.errors_caught.total],
+             ["Recoverable (₹)", s.supplier_recovery.amount_recoverable], ["Submitted to suppliers (₹)", s.supplier_recovery.amount_submitted_to_suppliers],
+             ["Handled w/o human", s.autonomy.share_handled_without_human_help == null ? "–" : Math.round(s.autonomy.share_handled_without_human_help * 100) + "%"],
+             ["Avg latency (ms)", s.latency.average_first_audio_ms ?? "–"], ["Languages", s.languages_handled.join(", ") || "–"]];
+  $("kpis").innerHTML = k.map(([l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+  $("approvals").innerHTML = a.length ? a.map(x => `<div class="approval"><div><b>${x.request_type === "CLAIM_EXCEPTION_REVIEW" ? "Exception: " + x.reasons.join(", ") : "Supplier recovery"}</b><small>${x.claim_number} · ₹${x.amount}</small><small>${x.summary}</small></div><div class="row"><button onclick="decide('${x.id}','APPROVE')">Approve</button><button class="secondary" onclick="decide('${x.id}','REJECT')">Reject</button></div></div>`).join("") : "<p class='t'>Queue empty</p>";
+}
+async function decide(id, decision) {
+  await fetch(`${API}/approvals/${id}/decision`, { method: "POST", headers: { "Content-Type": "application/json", ...mgrHeaders() }, body: JSON.stringify({ decision, manager_name: "Service Manager" }) });
+  refresh();
+}
+function streamEvents() {
+  const es = new WebSocket(WS + "/dashboard/stream");
+  es.onmessage = e => { const ev = JSON.parse(e.data).event; const d = document.createElement("div");
+    d.textContent = `${ev.occurred_at.slice(11, 19)} [${ev.actor}] ${ev.event_type}${ev.latency_ms != null ? " " + ev.latency_ms + "ms" : ""} — ${ev.message}`;
+    $("events").prepend(d); if (["CLAIM_FILED","CLAIM_ESCALATED","MANAGER_DECISION","RECOVERY_INITIATED"].includes(ev.event_type)) refresh(); };
+  es.onclose = () => setTimeout(streamEvents, 2000);
+}
+function mgrHeaders() { const c = $("accessCode").value || localStorage.getItem("wlCode") || ""; return c ? { "X-API-Key": c } : {}; }
+$("accessCode").value = localStorage.getItem("wlCode") || "";
+fetch(location.origin + "/health").then(r => r.json()).then(h => {
+  $("health").textContent = `DB ${h.database ? "✓" : "✗"} · Gemini ${h.gemini_configured ? "✓" : "not configured"}`;
+  if (h.access_code_required) $("accessCode").style.display = "inline-block";
+});
+refresh(); streamEvents(); setInterval(refresh, 10000);
+</script>
+</body>
+</html>

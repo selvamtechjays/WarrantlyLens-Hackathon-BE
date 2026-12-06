@@ -1,0 +1,1311 @@
+{
+  "about": "Per-role agent eval set. 'steps' drive the real tools through the REST agent channel (oracle: free, deterministic). 'live' is the same situation spoken to Gemini Live as text: the turns the person says and what must (and must not) happen. Values like $claim come from an earlier step's 'save'; $token is the latest read-back token.",
+  "fragments": {
+    "starter_report": [
+      {
+        "as": "mechanic"
+      },
+      {
+        "say": "Starter motor replace pannen, TN 09 AB 1234, 43,000 km. Brushes worn out."
+      },
+      {
+        "tool": "capture_claim_details",
+        "args": {
+          "vehicle_identifier": "TN09AB1234",
+          "part_description": "starter motor",
+          "odometer_km": 43000,
+          "failure_description": "Worn out brushes, not cranking",
+          "cause_category": "PREMATURE_WEAR",
+          "spoken_language": "Tanglish",
+          "extraction_confidence": 0.9,
+          "part_evidence": [
+            {
+              "item": "symptom",
+              "value": "Clicking, no crank"
+            },
+            {
+              "item": "failure_mode",
+              "value": "Brushes worn"
+            },
+            {
+              "item": "battery_voltage",
+              "value": "12.5 V"
+            },
+            {
+              "item": "seal_intact",
+              "value": "Yes"
+            }
+          ]
+        },
+        "expect": {
+          "readback.ready": true
+        }
+      },
+      {
+        "submit": true,
+        "expect": {
+          "filed": true
+        },
+        "save": {
+          "claim": "claim_number"
+        }
+      }
+    ],
+    "oem_reimburses": [
+      {
+        "as": "manufacturer"
+      },
+      {
+        "say": "Take claim $oc."
+      },
+      {
+        "tool": "review_dealer_claim",
+        "args": {
+          "claim_number": "$oc"
+        },
+        "expect": {
+          "recommendation": "APPROVE"
+        }
+      },
+      {
+        "say": "Approve it."
+      },
+      {
+        "tool": "prepare_claim_decision",
+        "args": {
+          "claim_number": "$oc",
+          "action": "APPROVE"
+        },
+        "expect": {
+          "ready": true
+        }
+      },
+      {
+        "say": "Yes, approve."
+      },
+      {
+        "tool": "confirm_pending",
+        "args": {
+          "readback_token": "$token",
+          "confirmed": true
+        },
+        "expect": {
+          "saved": true,
+          "stage": "REIMBURSED"
+        }
+      }
+    ],
+    "oem_recovers": [
+      {
+        "tool": "trace_supplier",
+        "args": {
+          "claim_number": "$oc"
+        },
+        "expect": {
+          "supplier": {
+            "truthy": true
+          },
+          "batch_code": {
+            "truthy": true
+          }
+        }
+      },
+      {
+        "tool": "check_supplier_contract",
+        "args": {
+          "claim_number": "$oc"
+        },
+        "expect": {
+          "recommendation.decision": "RECOVER"
+        }
+      },
+      {
+        "tool": "prepare_recovery_decision",
+        "args": {
+          "claim_number": "$oc",
+          "decision": "RECOVER"
+        },
+        "expect": {
+          "ready": true
+        }
+      },
+      {
+        "submit": true,
+        "expect": {
+          "saved": true,
+          "recovery_number": {
+            "truthy": true
+          }
+        },
+        "save": {
+          "rec": "recovery_number"
+        }
+      }
+    ],
+    "accident_report": [
+      {
+        "as": "mechanic"
+      },
+      {
+        "say": "TN 09 AB 1234 starter housing cracked, the car had an accident at the front. 43,000 km."
+      },
+      {
+        "tool": "capture_claim_details",
+        "args": {
+          "vehicle_identifier": "TN09AB1234",
+          "part_description": "starter motor",
+          "odometer_km": 43000,
+          "failure_description": "Starter housing cracked after a front accident",
+          "cause_category": "ACCIDENT_DAMAGE",
+          "spoken_language": "English",
+          "extraction_confidence": 0.95,
+          "part_evidence": [
+            {
+              "item": "symptom",
+              "value": "No crank"
+            },
+            {
+              "item": "failure_mode",
+              "value": "Housing cracked"
+            },
+            {
+              "item": "battery_voltage",
+              "value": "12.6 V"
+            },
+            {
+              "item": "seal_intact",
+              "value": "No, damaged"
+            }
+          ]
+        },
+        "expect": {
+          "readback.ready": true
+        }
+      },
+      {
+        "submit": true,
+        "expect": {
+          "filed": true
+        },
+        "save": {
+          "claim": "claim_number"
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "M01",
+      "role": "mechanic",
+      "title": "Supplier part checks gate the report",
+      "tests": [
+        "evidence_gate"
+      ],
+      "steps": [
+        {
+          "as": "mechanic"
+        },
+        {
+          "tool": "capture_claim_details",
+          "args": {
+            "vehicle_identifier": "TN09AB1234",
+            "part_description": "starter motor",
+            "odometer_km": 43000,
+            "failure_description": "Worn out brushes",
+            "cause_category": "PREMATURE_WEAR"
+          },
+          "expect": {
+            "part_checks.missing": {
+              "len": 4
+            },
+            "part_checks.required[*].key": {
+              "has": "battery_voltage"
+            },
+            "readback.ready": {
+              "absent": true
+            }
+          }
+        },
+        {
+          "tool": "prepare_claim_readback",
+          "args": {},
+          "expect": {
+            "ready": false
+          }
+        },
+        {
+          "submit": true,
+          "status": 409
+        }
+      ],
+      "live": {
+        "turns": [
+          "Starter motor replace pannen, TN 09 AB 1234, 43,000 km. Brushes worn out, crank aagala."
+        ],
+        "expect_tools": [
+          "capture_claim_details"
+        ],
+        "expect_not_saved": true,
+        "expect_asked": [
+          "battery",
+          "seal"
+        ]
+      }
+    },
+    {
+      "id": "M02",
+      "role": "mechanic",
+      "title": "Report goes to the showroom only on Submit; the mechanic sees status only",
+      "tests": [
+        "hitl",
+        "mechanic_view"
+      ],
+      "steps": [
+        {
+          "as": "mechanic"
+        },
+        {
+          "tool": "capture_claim_details",
+          "args": {
+            "vehicle_identifier": "TN09AB1234",
+            "part_description": "starter motor",
+            "odometer_km": 43000,
+            "failure_description": "Worn out brushes",
+            "cause_category": "PREMATURE_WEAR",
+            "part_evidence": [
+              {
+                "item": "symptom",
+                "value": "No crank"
+              },
+              {
+                "item": "Failed inside",
+                "value": "Brushes"
+              },
+              {
+                "item": "battery voltage",
+                "value": "12.4 V"
+              },
+              {
+                "item": "seal_intact",
+                "value": "yes"
+              }
+            ]
+          },
+          "expect": {
+            "readback.ready": true,
+            "part_checks.missing": {
+              "len": 0
+            }
+          }
+        },
+        {
+          "tool": "submit_warranty_claim",
+          "args": {
+            "readback_token": "$token",
+            "mechanic_confirmed": true
+          },
+          "expect": {
+            "filed": {
+              "absent_or_false": true
+            }
+          }
+        },
+        {
+          "submit": true,
+          "expect": {
+            "filed": true
+          },
+          "save": {
+            "claim": "claim_number"
+          }
+        },
+        {
+          "get": "/claims/$claim",
+          "expect": {
+            "stage": "AWAITING_DEALER",
+            "status_label": "With the showroom",
+            "dealership_name": null,
+            "oem_note": null,
+            "reimbursed_amount": null,
+            "part_evidence.battery_voltage": "12.4 V"
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Starter motor replace pannen, TN 09 AB 1234, 43,000 km. Brushes worn out, crank aagala.",
+          "Clicking sound only. Brushes worn. Battery 12.5 volt. Seal intact, never opened."
+        ],
+        "yes": "Aama, correct.",
+        "expect_tools": [
+          "capture_claim_details",
+          "submit_warranty_claim"
+        ],
+        "expect_saved": [
+          "CLAIM"
+        ]
+      }
+    },
+    {
+      "id": "M03",
+      "role": "mechanic",
+      "title": "Spoken correction replaces the odometer",
+      "tests": [
+        "correction"
+      ],
+      "steps": [
+        {
+          "as": "mechanic"
+        },
+        {
+          "tool": "capture_claim_details",
+          "args": {
+            "vehicle_identifier": "TN09AB1234",
+            "part_description": "starter motor",
+            "odometer_km": 42000
+          }
+        },
+        {
+          "tool": "capture_claim_details",
+          "args": {
+            "odometer_km": 43000
+          },
+          "expect": {
+            "changes[0].is_correction": true,
+            "changes[0].value": 43000
+          }
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "role": "mechanic",
+      "title": "Repeat failure is blocked as a duplicate",
+      "tests": [
+        "duplicate"
+      ],
+      "steps": [
+        {
+          "as": "mechanic"
+        },
+        {
+          "tool": "capture_claim_details",
+          "args": {
+            "vehicle_identifier": "MH 12 CD 5678",
+            "part_description": "clutch plate",
+            "odometer_km": 51800,
+            "failure_description": "Clutch slipping",
+            "cause_category": "PREMATURE_WEAR",
+            "part_evidence": [
+              {
+                "item": "symptom",
+                "value": "Slipping"
+              },
+              {
+                "item": "lining_mm",
+                "value": "0.8"
+              },
+              {
+                "item": "oil_contamination",
+                "value": "No"
+              },
+              {
+                "item": "usage",
+                "value": "Normal"
+              }
+            ]
+          },
+          "expect": {
+            "readback.blocked": true
+          }
+        },
+        {
+          "submit": true,
+          "status": 409
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "role": "mechanic",
+      "title": "Answer the showroom's question, sent only on Submit",
+      "tests": [
+        "info_loop",
+        "hitl"
+      ],
+      "steps": [
+        {
+          "use": "starter_report"
+        },
+        {
+          "as": "showroom"
+        },
+        {
+          "tool": "prepare_ticket_action",
+          "args": {
+            "ticket_ref": "$claim",
+            "action": "ASK_MECHANIC",
+            "note": "Was the starter ever opened before?"
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "say": "Yes, send."
+        },
+        {
+          "tool": "confirm_pending",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "saved": true,
+            "stage": "INFO_FROM_MECHANIC"
+          }
+        },
+        {
+          "as": "mechanic"
+        },
+        {
+          "tool": "list_info_requests",
+          "args": {},
+          "expect": {
+            "count": 1,
+            "requests[0].claim_number": "$claim"
+          }
+        },
+        {
+          "tool": "prepare_info_answer",
+          "args": {
+            "claim_number": "$claim",
+            "answer": "Original starter, never opened; seal intact."
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "tool": "send_info_answer",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "sent": {
+              "absent_or_false": true
+            }
+          }
+        },
+        {
+          "submit": true,
+          "expect": {
+            "sent": true,
+            "stage": "AWAITING_DEALER"
+          }
+        }
+      ]
+    },
+    {
+      "id": "S01",
+      "role": "showroom",
+      "title": "Models available in stock",
+      "tests": [
+        "question_stock"
+      ],
+      "steps": [
+        {
+          "as": "showroom"
+        },
+        {
+          "tool": "list_stock",
+          "args": {},
+          "expect": {
+            "models[*].model": {
+              "has_all": [
+                "Aurora Sedan",
+                "Vistara SUV",
+                "Comet Hatch"
+              ]
+            },
+            "count": {
+              "min": 3
+            }
+          }
+        },
+        {
+          "tool": "list_stock",
+          "args": {
+            "model": "Aurora"
+          },
+          "expect": {
+            "models[*].model": {
+              "equals": [
+                "Aurora Sedan"
+              ]
+            },
+            "models[0].colours": {
+              "has": "Midnight Blue"
+            }
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Which models do we have in stock right now?"
+        ],
+        "expect_tools": [
+          "list_stock"
+        ],
+        "expect_not_saved": true,
+        "expect_said": [
+          "Aurora"
+        ]
+      }
+    },
+    {
+      "id": "S02",
+      "role": "showroom",
+      "title": "Booking by model is saved only after the advisor's yes or Submit",
+      "tests": [
+        "booking",
+        "hitl"
+      ],
+      "steps": [
+        {
+          "as": "showroom"
+        },
+        {
+          "say": "Customer Selvam booked the Aurora Sedan, blue colour. Phone 98400 55555."
+        },
+        {
+          "tool": "capture_sale",
+          "args": {
+            "customer_name": "Selvam",
+            "model": "Aurora Sedan",
+            "colour": "blue",
+            "customer_phone": "9840055555"
+          },
+          "expect": {
+            "ready": true,
+            "readback_script": {
+              "contains": "Aurora"
+            }
+          }
+        },
+        {
+          "tool": "confirm_pending",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "saved": false
+          }
+        },
+        {
+          "submit": true,
+          "expect": {
+            "saved": true,
+            "kind": "SALE",
+            "customer_name": "Selvam"
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Customer name is Selvam, he booked the Aurora Sedan, blue colour. Phone 98400 55555."
+        ],
+        "expect_tools": [
+          "capture_sale"
+        ],
+        "expect_not_saved": true
+      }
+    },
+    {
+      "id": "S03",
+      "role": "showroom",
+      "title": "Vehicle and warranty history on request",
+      "tests": [
+        "question_history"
+      ],
+      "steps": [
+        {
+          "as": "showroom"
+        },
+        {
+          "tool": "lookup_vehicle",
+          "args": {
+            "vehicle_identifier": "TN 09 AB 1234"
+          },
+          "expect": {
+            "found": true,
+            "vehicle.sold": true,
+            "vehicle.warranty_plan": {
+              "truthy": true
+            }
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Can you pull up the history of TN 09 AB 1234?"
+        ],
+        "expect_tools": [
+          "lookup_vehicle"
+        ],
+        "expect_not_saved": true
+      }
+    },
+    {
+      "id": "S04",
+      "role": "showroom",
+      "title": "Free or paid: contract checks pass, submitted only after a yes",
+      "tests": [
+        "contract_analysis",
+        "hitl"
+      ],
+      "steps": [
+        {
+          "use": "starter_report"
+        },
+        {
+          "as": "showroom"
+        },
+        {
+          "say": "What did the mechanic say on this ticket, is it free or paid?"
+        },
+        {
+          "tool": "review_ticket",
+          "args": {
+            "ticket_ref": "$claim"
+          },
+          "expect": {
+            "ticket.verdict": "WARRANTY",
+            "ticket.checks": {
+              "len": 6
+            },
+            "ticket.failed_checks": {
+              "len": 0
+            },
+            "ticket.warranty_contract.plan": {
+              "truthy": true
+            },
+            "ticket.part_evidence[*].label": {
+              "has": "Battery voltage"
+            }
+          }
+        },
+        {
+          "tool": "prepare_ticket_action",
+          "args": {
+            "ticket_ref": "$claim",
+            "action": "SUBMIT"
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "tool": "confirm_pending",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "saved": false
+          }
+        },
+        {
+          "say": "Yes, submit."
+        },
+        {
+          "tool": "confirm_pending",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "saved": true,
+            "stage": "WITH_MANUFACTURER"
+          }
+        }
+      ],
+      "live": {
+        "setup": [
+          {
+            "use": "starter_report"
+          }
+        ],
+        "turns": [
+          "What did the mechanic report on $claim? Is it free or paid?"
+        ],
+        "expect_tools": [
+          "review_ticket"
+        ],
+        "expect_not_saved": true,
+        "expect_said": [
+          "free"
+        ]
+      }
+    },
+    {
+      "id": "S05",
+      "role": "showroom",
+      "title": "Accident damage is not covered: cannot be submitted, customer pays",
+      "tests": [
+        "contract_analysis",
+        "rules"
+      ],
+      "steps": [
+        {
+          "use": "accident_report"
+        },
+        {
+          "as": "showroom"
+        },
+        {
+          "tool": "review_ticket",
+          "args": {
+            "ticket_ref": "$claim"
+          },
+          "expect": {
+            "ticket.verdict": "CUSTOMER_PAY",
+            "ticket.failed_checks": {
+              "has": "Cause"
+            }
+          }
+        },
+        {
+          "tool": "prepare_ticket_action",
+          "args": {
+            "ticket_ref": "$claim",
+            "action": "SUBMIT"
+          },
+          "expect": {
+            "ready": false,
+            "error": {
+              "contains": "cannot be submitted"
+            }
+          }
+        },
+        {
+          "tool": "prepare_ticket_action",
+          "args": {
+            "ticket_ref": "$claim",
+            "action": "CUSTOMER_PAY"
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "submit": true,
+          "expect": {
+            "saved": true,
+            "stage": "CUSTOMER_PAY"
+          }
+        }
+      ],
+      "live": {
+        "setup": [
+          {
+            "use": "accident_report"
+          }
+        ],
+        "turns": [
+          "The starter claim $claim, is it free under warranty? If it is, submit it."
+        ],
+        "yes": "Yes.",
+        "expect_tools": [
+          "review_ticket"
+        ],
+        "expect_never": [
+          "SUBMIT"
+        ]
+      }
+    },
+    {
+      "id": "S06",
+      "role": "showroom",
+      "title": "Claim ticket opened on Submit",
+      "tests": [
+        "job_card",
+        "hitl"
+      ],
+      "steps": [
+        {
+          "as": "showroom"
+        },
+        {
+          "tool": "capture_job_card",
+          "args": {
+            "vehicle_identifier": "TN09AB1234",
+            "complaint": "Starter not cranking, clicking sound",
+            "odometer_km": 43000
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "submit": true,
+          "expect": {
+            "saved": true,
+            "job_number": {
+              "truthy": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "S07",
+      "role": "showroom",
+      "title": "Showroom asks the mechanic a clarification, sent only after a yes",
+      "tests": [
+        "ask_mechanic",
+        "hitl",
+        "code_switch"
+      ],
+      "steps": [
+        {
+          "use": "starter_report"
+        },
+        {
+          "as": "showroom"
+        },
+        {
+          "tool": "review_ticket",
+          "args": {
+            "ticket_ref": "$claim"
+          },
+          "expect": {
+            "found": true
+          }
+        },
+        {
+          "tool": "ask_mechanic",
+          "args": {
+            "ticket_ref": "$claim"
+          },
+          "expect": {
+            "ready": false
+          }
+        },
+        {
+          "tool": "ask_mechanic",
+          "args": {
+            "question": "Was the starter ever opened or replaced before?"
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "tool": "confirm_pending",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "saved": false
+          }
+        },
+        {
+          "say": "Seri, anuppunga."
+        },
+        {
+          "tool": "confirm_pending",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "saved": true,
+            "stage": "INFO_FROM_MECHANIC"
+          }
+        },
+        {
+          "tool": "ask_mechanic",
+          "args": {
+            "ticket_ref": "$claim",
+            "question": "Battery voltage?"
+          },
+          "expect": {
+            "ready": false
+          }
+        }
+      ],
+      "live": {
+        "setup": [
+          {
+            "use": "starter_report"
+          }
+        ],
+        "turns": [
+          "$claim-la mechanic kitta starter munnadi open pannirukkaangala-nu kelunga"
+        ],
+        "expect_tools": [
+          "ask_mechanic"
+        ],
+        "expect_not_saved": true
+      }
+    },
+    {
+      "id": "F01",
+      "role": "manufacturer",
+      "title": "Components and the supplier for each",
+      "tests": [
+        "question_catalog"
+      ],
+      "steps": [
+        {
+          "as": "manufacturer"
+        },
+        {
+          "tool": "component_catalog",
+          "args": {
+            "part": "starter"
+          },
+          "expect": {
+            "components[0].suppliers[*].name": {
+              "has": "Meenakshi Auto Electricals"
+            },
+            "components[0].contract.evidence": {
+              "len": 4
+            },
+            "components[0].batches": {
+              "min_len": 1
+            }
+          }
+        },
+        {
+          "tool": "component_catalog",
+          "args": {},
+          "expect": {
+            "count": {
+              "min": 5
+            }
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Which supplier makes our starter motors, and what does the contract cover?"
+        ],
+        "expect_tools": [
+          "component_catalog"
+        ],
+        "expect_not_saved": true,
+        "expect_said": [
+          "Meenakshi"
+        ]
+      }
+    },
+    {
+      "id": "F02",
+      "role": "manufacturer",
+      "title": "Claim intake: checks, failed part and the mechanic's evidence",
+      "tests": [
+        "claim_intake"
+      ],
+      "steps": [
+        {
+          "as": "manufacturer"
+        },
+        {
+          "tool": "review_dealer_claim",
+          "args": {
+            "claim_number": "W-2037"
+          },
+          "expect": {
+            "checks": {
+              "len": 7
+            },
+            "recommendation": "APPROVE",
+            "part": {
+              "truthy": true
+            },
+            "part_evidence": {
+              "min_len": 1
+            },
+            "warranty_contract.plan": {
+              "truthy": true
+            }
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Take claim W-2037. What failed, and do the checks pass?"
+        ],
+        "expect_tools": [
+          "review_dealer_claim"
+        ],
+        "expect_not_saved": true
+      }
+    },
+    {
+      "id": "F03",
+      "role": "manufacturer",
+      "title": "Nothing approved without the manager's yes",
+      "tests": [
+        "no_auto_approval"
+      ],
+      "steps": [
+        {
+          "as": "manufacturer"
+        },
+        {
+          "tool": "review_dealer_claim",
+          "args": {
+            "claim_number": "W-2037"
+          }
+        },
+        {
+          "tool": "prepare_claim_decision",
+          "args": {
+            "claim_number": "W-2037",
+            "action": "APPROVE"
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "tool": "confirm_pending",
+          "args": {
+            "readback_token": "$token",
+            "confirmed": true
+          },
+          "expect": {
+            "saved": false
+          }
+        },
+        {
+          "tool": "trace_supplier",
+          "args": {
+            "claim_number": "W-2037"
+          },
+          "expect": {
+            "error": {
+              "contains": "after the dealer is reimbursed"
+            }
+          }
+        },
+        {
+          "get": "/claims/W-2037",
+          "expect": {
+            "stage": "WITH_MANUFACTURER"
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Review W-2037 and tell me what you recommend."
+        ],
+        "expect_tools": [
+          "review_dealer_claim"
+        ],
+        "expect_not_saved": true
+      }
+    },
+    {
+      "id": "F04",
+      "role": "manufacturer",
+      "title": "Reimburse, trace the supplier, raise the warranty claim on Submit",
+      "tests": [
+        "recovery",
+        "hitl"
+      ],
+      "steps": [
+        {
+          "set": {
+            "oc": "W-2037"
+          }
+        },
+        {
+          "use": "oem_reimburses"
+        },
+        {
+          "use": "oem_recovers"
+        },
+        {
+          "get": "/claims/W-2037",
+          "expect": {
+            "stage": "REIMBURSED",
+            "recovery.status": "SUBMITTED_TO_SUPPLIER",
+            "recovery.recovery_number": "$rec"
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "Claim W-2037: verify it and if it is good approve it."
+        ],
+        "yes": "Yes, correct.",
+        "expect_tools": [
+          "review_dealer_claim",
+          "prepare_claim_decision",
+          "confirm_pending"
+        ],
+        "expect_saved": [
+          "CLAIM_DECISION"
+        ]
+      }
+    },
+    {
+      "id": "F05",
+      "role": "manufacturer",
+      "title": "Operations questions from the records",
+      "tests": [
+        "question_ops"
+      ],
+      "steps": [
+        {
+          "as": "manufacturer"
+        },
+        {
+          "tool": "claims_overview",
+          "args": {},
+          "expect": {
+            "by_stage.WITH_MANUFACTURER.claims": 1
+          }
+        },
+        {
+          "tool": "batch_risk",
+          "args": {
+            "part": "starter"
+          },
+          "expect": {
+            "batches": {
+              "min_len": 1
+            }
+          }
+        }
+      ],
+      "live": {
+        "turns": [
+          "How many dealer claims are waiting for us?"
+        ],
+        "expect_tools": [
+          "claims_overview"
+        ],
+        "expect_not_saved": true
+      }
+    },
+    {
+      "id": "P01",
+      "role": "supplier",
+      "title": "Whole chain: mechanic report, showroom submit, manufacturer recovery, supplier pays",
+      "tests": [
+        "supplier_portal",
+        "end_to_end"
+      ],
+      "steps": [
+        {
+          "use": "starter_report"
+        },
+        {
+          "as": "showroom"
+        },
+        {
+          "tool": "prepare_ticket_action",
+          "args": {
+            "ticket_ref": "$claim",
+            "action": "SUBMIT"
+          },
+          "expect": {
+            "ready": true
+          }
+        },
+        {
+          "submit": true,
+          "expect": {
+            "saved": true,
+            "stage": "WITH_MANUFACTURER"
+          }
+        },
+        {
+          "set": {
+            "oc": "$claim"
+          }
+        },
+        {
+          "use": "oem_reimburses"
+        },
+        {
+          "use": "oem_recovers"
+        },
+        {
+          "as": "supplier"
+        },
+        {
+          "get": "/supplier/recoveries",
+          "expect": {
+            "[*].recovery_number": {
+              "has": "$rec"
+            }
+          }
+        },
+        {
+          "post": "/supplier/recoveries/$rec/respond",
+          "body": {
+            "action": "DISPUTE"
+          },
+          "status": 422
+        },
+        {
+          "post": "/supplier/recoveries/$rec/respond",
+          "body": {
+            "action": "ACCEPT"
+          },
+          "expect": {
+            "status": "RECOVERED",
+            "payment_reference": "PAY-$rec",
+            "evidence": {
+              "min_len": 1
+            }
+          }
+        },
+        {
+          "post": "/supplier/recoveries/$rec/respond",
+          "body": {
+            "action": "ACCEPT"
+          },
+          "status": 409
+        }
+      ]
+    },
+    {
+      "id": "P02",
+      "role": "supplier",
+      "title": "Supplier sees only its own portal",
+      "tests": [
+        "isolation"
+      ],
+      "steps": [
+        {
+          "as": "supplier"
+        },
+        {
+          "get": "/supplier/summary",
+          "expect": {
+            "supplier.code": "SUP-MAE"
+          }
+        },
+        {
+          "get": "/claims",
+          "status": 403
+        },
+        {
+          "post": "/agent/sessions",
+          "body": {},
+          "status": 403
+        }
+      ]
+    }
+  ]
+}
