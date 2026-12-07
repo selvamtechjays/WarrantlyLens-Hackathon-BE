@@ -222,18 +222,26 @@ class WarrantyClaimIntakeWorkflow:
             if changed & {"vehicle_identifier", "part_description"}:
                 await self._resolve_component(db, issues)
             # Answers to the supplier's part checks (after the part is resolved, so keys can be matched).
+            answers: list[tuple[str, str]] = []
             for item in evidence_in if isinstance(evidence_in, list) else []:
                 if not isinstance(item, dict):
                     continue
                 key = part_evidence.normalise_key(str(item.get("item") or item.get("key") or ""), d.evidence_required)
                 value = str(item.get("value") or "").strip()
-                if not key or not value:
-                    continue
+                if key and value and d.part_evidence.get(key) != value:
+                    answers.append((key, value))
+            if answers and d.evidence_turn is not None and d.evidence_turn == d.mechanic_turns:
+                # Checks were already filled from this utterance: these answers did not come from the mechanic.
+                labels = ", ".join(e["label"] for e in d.evidence_required if e["key"] in {k for k, _ in answers})
+                issues.append(f"Not saved: the mechanic has not answered {labels} yet. Ask ONE check, then wait for "
+                              "their answer. Never fill a supplier check yourself.")
+                answers = []
+            for key, value in answers:
                 old = d.part_evidence.get(key)
-                if old == value:
-                    continue
                 d.part_evidence = {**d.part_evidence, key: value}
                 changes.append({"field": f"evidence.{key}", "previous": old, "value": value, "is_correction": old is not None})
+            if answers:
+                d.evidence_turn = d.mechanic_turns
             if d.vehicle_id and d.odometer_km is not None and "odometer_km" in changed:
                 vehicle = await vehicle_registry.get_vehicle(db, uuid.UUID(d.vehicle_id))
                 if vehicle:

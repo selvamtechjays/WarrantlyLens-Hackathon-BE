@@ -80,6 +80,7 @@ class ClaimDraft:
     readback_fingerprint: str | None = None
     mechanic_turns: int = 0
     mechanic_turns_at_readback: int | None = None
+    evidence_turn: int | None = None  # mechanic turn in which supplier checks were last filled
     ui_confirmed: bool = False
     duplicate_override: bool = False
     claim_number: str | None = None
